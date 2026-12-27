@@ -61,6 +61,8 @@ h1 .a{background:var(--gold);transform:rotate(-3deg)}h1 .b{background:var(--mint
 #edT i{width:18px;height:18px;border-radius:5px}
 .room{display:grid;grid-template-columns:54px 1fr;gap:10px;align-items:center;background:#1b1029;border-radius:14px;padding:9px;text-align:left}
 .room canvas{width:54px;height:76px;object-fit:contain}.room .row{gap:6px;margin-top:7px}.room .plain{min-height:40px;padding:0 4px;font-size:14px}
+#stage.crt::after{content:'';position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(#0000 0 2px,#00000026 2px 4px),radial-gradient(ellipse at center,#0000 62%,#0007)}
+.seg{flex-wrap:wrap}
 #dash{flex:none;align-self:center;position:relative;overflow:hidden;width:min(340px,92%);height:50px;border-radius:15px;background:var(--panel);font-weight:900;font-size:17px;touch-action:none}
 #dash b{position:absolute;inset:0;background:var(--sky);transform-origin:left}#dash span{position:relative;color:#fff}
 #dash.ready span{color:#1b1029}
@@ -86,7 +88,7 @@ input[type=range]{width:100%;accent-color:var(--coral);height:32px}
   </div>
   <button class="big" id="play">Play</button>
   <div class="row"><button class="plain" id="optB">Game options</button><button class="plain" id="roomB">Level editor</button></div>
-  <div class="foot"><span id="best"></span><span>Photos stay on this device · v1.5</span></div>
+  <div class="foot"><span id="best"></span><span>Photos stay on this device · v1.6</span></div>
 </div></main>
 
 <section id="game" class="screen" hidden>
@@ -161,22 +163,23 @@ const OPTS=[ // key, label, choices (first is the default)
   ['pads','Trapdoors',['On','Off']],
   ['streak','Streak bonus',['On','Off']],
   ['outfit','Bouncer outfits',['Spooky','Club']],
-  ['theme','Floor theme',['Disco','Haunted','Ocean','Sunset','Forest']],
-  ['music','Music',['Match floor','Party','Creepy']]];
+  ['theme','Floor theme',['Disco','Haunted','Pixel Party','Ocean','Sunset','Forest']],
+  ['music','Music',['Match floor','Party','Creepy','Chiptune']]];
 const DEF=Object.fromEntries(OPTS.map(o=>[o[0],o[2][0]]));
 S.o=Object.assign({},DEF,S.o);for(const o of OPTS)if(!o[2].includes(S.o[o[0]]))S.o[o[0]]=o[2][0];
 const pickv=(k,m)=>m[S.o[k]]??1;
 const heroSpeed=()=>6.2*pickv('hero',{Slow:.8,Fast:1.2,Turbo:1.45});
 const discoTime=()=>DIFF[S.d].disco*pickv('disco',{Short:.6,Long:1.6});
 const haunted=()=>S.o.theme==='Haunted',creepy=()=>S.o.music==='Creepy'||(S.o.music==='Match floor'&&haunted());
-const wallCol=()=>haunted()?{rim:'#1c2a2c',top:'#3b5254',side:'#243638',gap:'#0c1416',tile:'#1d2a2d'}:{rim:'#33204a',top:'#5f3b7d',side:'#3c2454',gap:'#1b1029',tile:'#35234c'};
-const THEMES={Haunted:['#8fd14f','#e8892b','#9a6bd6','#4fb3a5','#d9c65a'],Disco:['#ff6b5e','#ffab3d','#3ddc97','#4cc3ff','#ff7ac6'],Ocean:['#2fd6c8','#4cc3ff','#5b8cff','#8fe3ff','#38b28f'],Sunset:['#ff6b5e','#ff934f','#ffc24b','#ff7ac6','#c86bff'],Forest:['#5fcf6a','#a5d84e','#2fb58a','#e0c25a','#d98a4b']};
+const pixel=()=>S.o.theme==='Pixel Party',chip=()=>S.o.music==='Chiptune'||(S.o.music==='Match floor'&&pixel());
+const wallCol=()=>pixel()?{rim:'#3a1420',top:'#a4503c',side:'#6e2f2a',gap:'#1d0f1c',tile:'#3b2436'}:haunted()?{rim:'#1c2a2c',top:'#3b5254',side:'#243638',gap:'#0c1416',tile:'#1d2a2d'}:{rim:'#33204a',top:'#5f3b7d',side:'#3c2454',gap:'#1b1029',tile:'#35234c'};
+const THEMES={'Pixel Party':['#ffd23f','#ee4266','#3bceac','#f78c3b','#b5e655'],Haunted:['#8fd14f','#e8892b','#9a6bd6','#4fb3a5','#d9c65a'],Disco:['#ff6b5e','#ffab3d','#3ddc97','#4cc3ff','#ff7ac6'],Ocean:['#2fd6c8','#4cc3ff','#5b8cff','#8fe3ff','#38b28f'],Sunset:['#ff6b5e','#ff934f','#ffc24b','#ff7ac6','#c86bff'],Forest:['#5fcf6a','#a5d84e','#2fb58a','#e0c25a','#d98a4b']};
 const OUTFIT=['#ffc24b','#ff6b5e','#4cc3ff','#3ddc97','#ff7ac6'];
 let TILES=THEMES[S.o.theme];
 const SKIN=['#ffd9a0','#f2a07b','#a9d5ee','#b9e6b0','#e3b8ee'];
 
 /* ---------- faces ---------- */
-const imgs=[],sprites=[];
+const imgs=[],sprites=[],pix=[];
 function drawDefault(c,i){ // 200x200, simple original cartoon faces
   c.fillStyle=SKIN[i];c.fillRect(0,0,200,200);
   c.fillStyle=['#7a3f1d','#2b1a38','#1f5b86','#25683f','#7c2f7f'][i];
@@ -204,6 +207,8 @@ function makeSprite(i){
   c.restore();
   c.lineWidth=13;c.strokeStyle=i?OUTFIT[i]:'#fff';c.beginPath();c.arc(100,100,92,0,TAU);c.stroke();
   sprites[i]=s;
+  const q=document.createElement('canvas');q.width=q.height=26;const p=q.getContext('2d');p.drawImage(s,0,0,26,26);
+  const d=p.getImageData(0,0,26,26),a=d.data;for(let k=0;k<a.length;k+=4){for(let z=0;z<3;z++)a[k+z]=Math.round(a[k+z]/51)*51;a[k+3]=a[k+3]>110?255:0}p.putImageData(d,0,0);pix[i]=q;
 }
 function loadFace(i){return new Promise(r=>{
   const src=S.cast[i].img;
@@ -308,6 +313,13 @@ function music(){
   if(!AC||!S.sound||!G||G.paused||G.phase==='over')return;
   const now=AC.currentTime;if(nextT<now)nextT=now+.03;
   while(nextT<now+.15){const i=step%16;
+    if(chip()){ // bouncy square-wave tune, new each level
+      const f=n=>130.8*2**(n/12),root=[0,5,7,0][(step/16|0)%4],up=[0,4,7,12,16,12,7,4];
+      if(i%2===0)tone(f(root+(i%4?12:0))/2,nextT,.1,'square',.14);
+      if(box[step%32]!==null||i%4===2)tone(f(root+up[((box[step%32]??i)+i)%8])*2,nextT,.08,'square',.09);
+      if(i%4===2)hat(nextT,.2);
+      if(G.disco>0)tone(f(up[i%8])*4,nextT,.05,'square',.07);
+      step++;nextT+=60/(G.left<=20?170:140)/4;continue}
     if(creepy()){ // heartbeat, low drone, music box and a wobbly wail, all made up fresh each level
       const f=n=>110*2**(n/12),j=step%64;
       if(i===0||i===3)tone(78,nextT,.2,'sine',i?.55:.9,38);
@@ -470,6 +482,7 @@ function layout(){const P=wallCol();
   if(!G)return;const r=$('stage').getBoundingClientRect();dpr=Math.min(2.5,window.devicePixelRatio||1);
   W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;
   T=Math.min(W/(G.cols+.6),H/(G.rows+.9));ox=(W-T*G.cols)/2;oy=(H-T*G.rows)/2+T*.1;
+  $('stage').classList.toggle('crt',pixel());
   base=document.createElement('canvas');base.width=cv.width;base.height=cv.height;
   const c=base.getContext('2d');c.scale(dpr,dpr);c.translate(ox,oy);
   c.fillStyle=P.rim;rr(c,-T*.28,-T*.28,T*(G.cols+.56),T*(G.rows+.56),T*.4);c.fill();
@@ -485,12 +498,14 @@ function spookyProp(c,x,y,k){
   else if(k===1){for(const[a,h]of[[-.2,.24],[0,.38],[.2,.18]]){c.fillStyle='#efe6cf';c.fillRect(x+T*(a-.06),y+T*(.3-h),T*.12,T*h);c.fillStyle='#ffb347';c.beginPath();c.ellipse(x+T*a,y+T*(.23-h),T*.045,T*.08,0,0,TAU);c.fill()}} // candles
   else if(k===2){c.strokeStyle='#a9bbb8';c.lineWidth=T*.022;c.beginPath();for(let i=0;i<8;i++){const a=i*TAU/8;c.moveTo(x,y);c.lineTo(x+Math.cos(a)*T*.38,y+Math.sin(a)*T*.38)}for(const q of[.13,.24,.34])for(let i=0;i<=8;i++){const a=i*TAU/8;c[i?'lineTo':'moveTo'](x+Math.cos(a)*T*q,y+Math.sin(a)*T*q)}c.stroke()} // web
 }
-function prop(c,x,y,k){if(haunted())return spookyProp(c,x,y,k); // club furniture on the solid blocks
+function pixelProp(c,x,y,k){const u=T*.11,art=[['..1..','.111.','11111','.111.','..1..'],['.1.1.','11111','11111','.111.','..1..'],['.111.','1.1.1','11111','.111.','.1.1.']][k%3];
+  c.fillStyle=['#ffd23f','#ee4266','#3bceac'][k%3];art.forEach((R,j)=>[...R].forEach((v,i)=>{if(v==='1')c.fillRect(x+(i-2.5)*u,y+(j-2.5)*u,u+.5,u+.5)}))}
+function prop(c,x,y,k){if(pixel())return pixelProp(c,x,y,k);if(haunted())return spookyProp(c,x,y,k); // club furniture on the solid blocks
   if(k===0){c.fillStyle='#24152f';rr(c,x-T*.27,y-T*.36,T*.54,T*.7,T*.08);c.fill();c.fillStyle='#8c6aa8';for(const[a,b]of[[-.17,.1],[.12,.18]]){c.beginPath();c.arc(x,y+T*a,T*b,0,TAU);c.fill()}}
   else if(k===1){c.fillStyle='#c98d4b';c.beginPath();c.arc(x,y,T*.32,0,TAU);c.fill();c.fillStyle='#fff6ea';c.beginPath();c.arc(x-T*.1,y-T*.06,T*.08,0,TAU);c.arc(x+T*.12,y+T*.09,T*.08,0,TAU);c.fill()}
   else if(k===2){c.fillStyle='#2f8f63';for(let i=0;i<6;i++){c.save();c.translate(x,y);c.rotate(i*TAU/6);c.beginPath();c.ellipse(T*.2,0,T*.18,T*.08,0,0,TAU);c.fill();c.restore()}}
 }
-function rr(c,x,y,w,h,r){c.beginPath();if(c.roundRect)c.roundRect(x,y,w,h,r);else c.rect(x,y,w,h)}
+function rr(c,x,y,w,h,r){c.beginPath();if(c.roundRect&&!pixel())c.roundRect(x,y,w,h,r);else c.rect(x,y,w,h)}
 function costumeBack(i,s,sway){ // drawn behind the body
   if(i===1){ // vampire: swishing cape with a tall collar
     cx.fillStyle='#17101f';cx.beginPath();cx.moveTo(-s*.2,s*.05);cx.lineTo(-s*(.58+sway*.08),s*.5);cx.lineTo(-s*.2,s*.42);cx.lineTo(s*.2,s*.42);cx.lineTo(s*(.58-sway*.08),s*.5);cx.lineTo(s*.2,s*.05);cx.fill();
@@ -522,7 +537,7 @@ function dancer(i,x,y,run,o){ // bobble-head: photo head on a little running bod
   if(spook)costumeBody(i,s);
   const z=s*(o.big||1.22);cx.rotate((o.dance?b*.22:mv*.06));
   if(o.glow){cx.shadowColor=o.glow;cx.shadowBlur=s*.5*dpr}
-  cx.drawImage(sprites[i],-z/2,-z*.72,z,z);if(spook){cx.shadowBlur=0;costumeHead(i,s,sway)}cx.restore();
+  if(pixel()){cx.imageSmoothingEnabled=false;cx.drawImage(pix[i],-z/2,-z*.72,z,z);cx.imageSmoothingEnabled=true}else cx.drawImage(sprites[i],-z/2,-z*.72,z,z);if(spook){cx.shadowBlur=0;costumeHead(i,s,sway)}cx.restore();
 }
 function draw(){
   cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);cx.drawImage(base,0,0);
@@ -567,7 +582,7 @@ function draw(){
   if(G.phase==='caught')label('Caught by '+S.cast[G.by].name+'!',mx,my,Math.min(big,W/(S.cast[G.by].name.length+11)*1.6),1);
   if(G.disco>0){cx.fillStyle='#fff6ea';rr(cx,0,-T*.2,G.cols*T*Math.min(1,G.disco/discoTime()),T*.12,T*.06);cx.fill()}
 }
-function label(s,x,y,size,a){cx.save();cx.globalAlpha=a;cx.font='900 '+size+'px ui-rounded,"SF Pro Rounded",system-ui,sans-serif';cx.textAlign='center';cx.textBaseline='middle';
+function label(s,x,y,size,a){cx.save();cx.globalAlpha=a;cx.font='900 '+size+'px '+(pixel()?'ui-monospace,monospace':'ui-rounded')+',"SF Pro Rounded",system-ui,sans-serif';cx.textAlign='center';cx.textBaseline='middle';
   const hw=cx.measureText(s).width/2;x=Math.max(hw+2,Math.min(G.cols*T-hw-2,x));
   cx.lineJoin='round';cx.lineWidth=size*.26;cx.strokeStyle='#1b1029';cx.strokeText(s,x,y);cx.fillStyle='#fff6ea';cx.fillText(s,x,y);cx.restore()}
 
