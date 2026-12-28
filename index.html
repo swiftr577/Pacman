@@ -88,7 +88,8 @@ input[type=range]{width:100%;accent-color:var(--coral);height:32px}
   </div>
   <button class="big" id="play">Play</button>
   <div class="row"><button class="plain" id="optB">Game options</button><button class="plain" id="roomB">Level editor</button></div>
-  <div class="foot"><span id="best"></span><span>Photos stay on this device · v1.6</span></div>
+  <button class="plain" id="artB">Artwork sheet</button>
+  <div class="foot"><span id="best"></span><span>Photos stay on this device · v1.7</span></div>
 </div></main>
 
 <section id="game" class="screen" hidden>
@@ -118,6 +119,14 @@ input[type=range]{width:100%;accent-color:var(--coral);height:32px}
   <h2 id="codeT"></h2><textarea id="codeV" class="rn" rows="6" style="font:14px ui-monospace,monospace;color:inherit;resize:none"></textarea><p id="codeP"></p>
   <button class="big" id="codeA"></button><button class="plain" id="codeX">Close</button>
 </div></div>
+<div class="modal" id="artM" hidden><div class="card" style="gap:11px">
+  <h2>Artwork sheet</h2><p>Export every character and scenery piece as one picture, edit it, then import it.</p>
+  <button class="big" id="artOut">Export sheet</button><button class="big" id="artIn" style="background:var(--mint);box-shadow:0 5px 0 #23885c">Import sheet</button>
+  <p id="artS" role="status"></p>
+  <p style="font-size:13px;text-align:left">Paint inside the boxes. Keep the four pink corner markers, don't rotate or crop into them, and save as PNG so see-through areas stay see-through.</p>
+  <button class="plain" id="artR">Restore original art</button><button class="plain" id="artX">Close</button>
+</div></div>
+<input type="file" id="artF" accept="image/png,image/*" hidden>
 <div class="modal" id="optM" hidden><div class="card" style="text-align:left;gap:12px">
   <h2>Game options</h2><div id="optL" style="display:flex;flex-direction:column;gap:12px"></div>
   <div class="row"><button class="plain" id="optR">Reset</button><button class="big" id="optX">Done</button></div>
@@ -179,7 +188,7 @@ let TILES=THEMES[S.o.theme];
 const SKIN=['#ffd9a0','#f2a07b','#a9d5ee','#b9e6b0','#e3b8ee'];
 
 /* ---------- faces ---------- */
-const imgs=[],sprites=[],pix=[];
+const imgs=[],sprites=[],pix=[],A={}; // A holds imported artwork
 function drawDefault(c,i){ // 200x200, simple original cartoon faces
   c.fillStyle=SKIN[i];c.fillRect(0,0,200,200);
   c.fillStyle=['#7a3f1d','#2b1a38','#1f5b86','#25683f','#7c2f7f'][i];
@@ -200,12 +209,14 @@ function drawDefault(c,i){ // 200x200, simple original cartoon faces
   else c.arc(100,164,26,Math.PI+.4,TAU-.4);
   c.stroke();
 }
-function makeSprite(i){
+function makeSprite(i,plain){
   const s=document.createElement('canvas');s.width=s.height=200;const c=s.getContext('2d');
+  if(!plain&&A['face'+i])c.drawImage(A['face'+i],0,0,200,200);else{
   c.save();c.beginPath();c.arc(100,100,90,0,TAU);c.clip();
   if(imgs[i])c.drawImage(imgs[i],10,10,180,180);else{c.translate(10,10);c.scale(.9,.9);drawDefault(c,i)}
   c.restore();
-  c.lineWidth=13;c.strokeStyle=i?OUTFIT[i]:'#fff';c.beginPath();c.arc(100,100,92,0,TAU);c.stroke();
+  c.lineWidth=13;c.strokeStyle=i?OUTFIT[i]:'#fff';c.beginPath();c.arc(100,100,92,0,TAU);c.stroke();}
+  if(plain)return s;
   sprites[i]=s;
   const q=document.createElement('canvas');q.width=q.height=26;const p=q.getContext('2d');p.drawImage(s,0,0,26,26);
   const d=p.getImageData(0,0,26,26),a=d.data;for(let k=0;k<a.length;k+=4){for(let z=0;z<3;z++)a[k+z]=Math.round(a[k+z]/51)*51;a[k+3]=a[k+3]>110?255:0}p.putImageData(d,0,0);pix[i]=q;
@@ -252,7 +263,7 @@ const file=$('file');
 function pick(i){cur=i;if(!S.cast[i].img){file.click();return}$('pickT').textContent=S.cast[i].name;$('pickM').hidden=false}
 $('pickNew').onclick=()=>{$('pickM').hidden=true;file.click()};
 $('pickX').onclick=()=>$('pickM').hidden=true;
-$('pickDel').onclick=async()=>{$('pickM').hidden=true;S.cast[cur].img=null;save();await loadFace(cur);home()};
+$('pickDel').onclick=async()=>{$('pickM').hidden=true;S.cast[cur].img=null;dropArt('face'+cur);save();await loadFace(cur);home()};
 $('pickEdit').onclick=()=>{$('pickM').hidden=true;openCrop(imgs[cur])};
 file.onchange=()=>{
   const f=file.files[0];file.value='';if(!f)return;
@@ -295,7 +306,7 @@ $('cropX').onclick=()=>{$('cropM').hidden=true;src=null};
 $('cropOK').onclick=async()=>{
   const o=document.createElement('canvas');o.width=o.height=320;const c=o.getContext('2d');
   c.scale(320/(CR*2),320/(CR*2));c.translate(CR-280,CR-280);paintSrc(c);
-  S.cast[cur].img=o.toDataURL('image/jpeg',.88);$('cropM').hidden=true;src=null;save();await loadFace(cur);home();
+  S.cast[cur].img=o.toDataURL('image/jpeg',.88);dropArt('face'+cur);$('cropM').hidden=true;src=null;save();await loadFace(cur);home();
 };
 
 /* ---------- sound: a small generated groove ---------- */
@@ -490,8 +501,8 @@ function layout(){const P=wallCol();
   G.f.forEach((row,y)=>row.forEach((v,x)=>{if(v){c.fillStyle=P.gap;c.fillRect(x*T-.5,y*T-.5,T+1,T+1)}}));
   G.f.forEach((row,y)=>row.forEach((v,x)=>{
     if(v){if(y&&!G.f[y-1][x]){c.fillStyle=P.side;c.fillRect(x*T-.5,y*T-1,T+1,T*.2)}
-      c.fillStyle=P.tile;rr(c,x*T+T*.07,y*T+T*.07,T*.86,T*.86,T*.16);c.fill()}
-    else if(x%2&&y%2)prop(c,(x+.5)*T,(y+.5)*T,(x*7+y*13+G.level*5)%4)}));
+      if(A.floor)c.drawImage(A.floor,x*T,y*T,T,T);else{c.fillStyle=P.tile;rr(c,x*T+T*.07,y*T+T*.07,T*.86,T*.86,T*.16);c.fill()}}
+    else{if(A.wall)c.drawImage(A.wall,x*T,y*T,T,T);if(x%2&&y%2)prop(c,(x+.5)*T,(y+.5)*T,(x*7+y*13+G.level*5)%4)}}));
 }
 function spookyProp(c,x,y,k){
   if(k===0){c.fillStyle='#8d9a97';rr(c,x-T*.23,y-T*.3,T*.46,T*.58,T*.2);c.fill();c.fillStyle='#5d6b69';c.fillRect(x-T*.13,y-T*.1,T*.26,T*.05);c.fillRect(x-T*.13,y+T*.02,T*.26,T*.05);c.fillStyle='#4f7a3c';c.fillRect(x-T*.32,y+T*.24,T*.64,T*.08)} // headstone
@@ -500,7 +511,7 @@ function spookyProp(c,x,y,k){
 }
 function pixelProp(c,x,y,k){const u=T*.11,art=[['..1..','.111.','11111','.111.','..1..'],['.1.1.','11111','11111','.111.','..1..'],['.111.','1.1.1','11111','.111.','.1.1.']][k%3];
   c.fillStyle=['#ffd23f','#ee4266','#3bceac'][k%3];art.forEach((R,j)=>[...R].forEach((v,i)=>{if(v==='1')c.fillRect(x+(i-2.5)*u,y+(j-2.5)*u,u+.5,u+.5)}))}
-function prop(c,x,y,k){if(pixel())return pixelProp(c,x,y,k);if(haunted())return spookyProp(c,x,y,k); // club furniture on the solid blocks
+function prop(c,x,y,k){if(k<3&&A['prop'+k])return c.drawImage(A['prop'+k],x-T/2,y-T/2,T,T);if(pixel())return pixelProp(c,x,y,k);if(haunted())return spookyProp(c,x,y,k); // club furniture on the solid blocks
   if(k===0){c.fillStyle='#24152f';rr(c,x-T*.27,y-T*.36,T*.54,T*.7,T*.08);c.fill();c.fillStyle='#8c6aa8';for(const[a,b]of[[-.17,.1],[.12,.18]]){c.beginPath();c.arc(x,y+T*a,T*b,0,TAU);c.fill()}}
   else if(k===1){c.fillStyle='#c98d4b';c.beginPath();c.arc(x,y,T*.32,0,TAU);c.fill();c.fillStyle='#fff6ea';c.beginPath();c.arc(x-T*.1,y-T*.06,T*.08,0,TAU);c.arc(x+T*.12,y+T*.09,T*.08,0,TAU);c.fill()}
   else if(k===2){c.fillStyle='#2f8f63';for(let i=0;i<6;i++){c.save();c.translate(x,y);c.rotate(i*TAU/6);c.beginPath();c.ellipse(T*.2,0,T*.18,T*.08,0,0,TAU);c.fill();c.restore()}}
@@ -524,21 +535,30 @@ function costumeHead(i,s,sway){ // hats and trims stay off the middle of the fac
     cx.lineWidth=s*.08;cx.beginPath();cx.moveTo(s*.44,-s*.62);cx.quadraticCurveTo(s*.7,-s*(.6+sway*.1),s*.78,-s*(.42+sway*.16));cx.stroke()} // loose bandage
   if(i===4){cx.fillStyle='#3f8f3a';cx.beginPath();cx.moveTo(-s*.1,-s*.72);cx.lineTo(-s*.02,-s*1.04);cx.lineTo(s*.16,-s*1);cx.lineTo(s*.1,-s*.72);cx.fill();for(const k of[-1,1]){cx.beginPath();cx.ellipse(k*s*.24,-s*.76,s*.2,s*.08,k*.35,0,TAU);cx.fill()}} // stalk and leaves
 }
+const layer=c=>cx.drawImage(c,-T,-T*1.4,T*2,T*2);
+function shoe(i,x,y,custom){const s=T;if(custom&&A['shoe'+i])return cx.drawImage(A['shoe'+i],x-s*.2,y-s*.2,s*.4,s*.4);
+  cx.fillStyle='#fff6ea';cx.beginPath();cx.ellipse(x,y,s*.12,s*.075,0,0,TAU);cx.fill()}
+function torso(i,arm){const s=T;cx.strokeStyle=cx.fillStyle=OUTFIT[i];cx.lineWidth=s*.12;cx.lineCap='round';
+  cx.beginPath();for(const k of[-1,1]){cx.moveTo(k*s*.16,s*.25);cx.lineTo(k*s*.42,arm(k))}cx.stroke();
+  rr(cx,-s*.21,s*.12,s*.42,s*.33,s*.12);cx.fill()}
 function dancer(i,x,y,run,o){ // bobble-head: photo head on a little running body
   const s=T,px=(x+.5)*s,py=(y+.5)*s,mv=Math.sin(run*7),b=o.dance?Math.sin(G.now*11+i):0;
   cx.save();cx.translate(px,py);
   cx.fillStyle='#0006';cx.beginPath();cx.ellipse(0,s*.5,s*.36,s*.12,0,0,TAU);cx.fill();
   cx.translate(b*s*.07,0);
-  const spook=i>0&&S.o.outfit==='Spooky',sway=Math.sin((G.now||0)*5+i);if(spook)costumeBack(i,s,sway);
-  cx.fillStyle='#fff6ea';for(const k of[-1,1]){cx.beginPath();cx.ellipse(k*s*.15,s*.47-Math.max(0,k*(o.dance?b:mv))*s*.13,s*.12,s*.075,0,0,TAU);cx.fill()}
-  cx.strokeStyle=cx.fillStyle=OUTFIT[i];cx.lineWidth=s*.12;cx.lineCap='round';
-  cx.beginPath();for(const k of[-1,1]){cx.moveTo(k*s*.16,s*.25);cx.lineTo(k*s*.42,o.dance?s*(.02-.24*k*b):s*(.3+.1*k*mv))}cx.stroke();
-  rr(cx,-s*.21,s*.12,s*.42,s*.33,s*.12);cx.fill();
-  if(spook)costumeBody(i,s);
+  const spook=i>0&&S.o.outfit==='Spooky',sway=Math.sin((G.now||0)*5+i),back=A['back'+i],front=A['front'+i];
+  if(back)layer(back);else if(spook)costumeBack(i,s,sway);
+  for(const k of[-1,1])shoe(i,k*s*.15,s*.47-Math.max(0,k*(o.dance?b:mv))*s*.13,true);
+  if(A['body'+i])layer(A['body'+i]);else{torso(i,k=>o.dance?s*(.02-.24*k*b):s*(.3+.1*k*mv));if(spook&&!front)costumeBody(i,s)}
   const z=s*(o.big||1.22);cx.rotate((o.dance?b*.22:mv*.06));
   if(o.glow){cx.shadowColor=o.glow;cx.shadowBlur=s*.5*dpr}
-  if(pixel()){cx.imageSmoothingEnabled=false;cx.drawImage(pix[i],-z/2,-z*.72,z,z);cx.imageSmoothingEnabled=true}else cx.drawImage(sprites[i],-z/2,-z*.72,z,z);if(spook){cx.shadowBlur=0;costumeHead(i,s,sway)}cx.restore();
+  if(pixel()){cx.imageSmoothingEnabled=false;cx.drawImage(pix[i],-z/2,-z*.72,z,z);cx.imageSmoothingEnabled=true}else cx.drawImage(sprites[i],-z/2,-z*.72,z,z);
+  cx.shadowBlur=0;if(front)layer(front);else if(spook)costumeHead(i,s,sway);cx.restore();
 }
+function trapArt(px,py,now){cx.fillStyle='#0d0716';cx.beginPath();cx.arc(px,py,T*.38,0,TAU);cx.fill();
+  cx.strokeStyle='#4cc3ff';cx.lineWidth=T*.07;for(let i=0;i<3;i++){cx.beginPath();cx.arc(px,py,T*(.36-i*.11),now*(3-i)+i,now*(3-i)+i+4.2);cx.stroke()}}
+function ballArt(px,py,now){const r=T*.33;cx.fillStyle='#e9f1ff';cx.beginPath();cx.arc(px,py,r,0,TAU);cx.fill();
+  cx.save();cx.clip();for(let i=-3;i<3;i++)for(let j=-3;j<3;j++){const h=(i*3+j*5+Math.floor(now*5)+60)%7;cx.fillStyle=h<3?TILES[h]:h<5?'#a9b6d8':'#fff';cx.fillRect(px+i*r/3+1,py+j*r/3+1,r/3-1.5,r/3-1.5)}cx.restore()}
 function draw(){
   cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);cx.drawImage(base,0,0);
   cx.setTransform(dpr,0,0,dpr,ox*dpr,oy*dpr);
@@ -546,15 +566,14 @@ function draw(){
   for(let y=0;y<G.rows;y++)for(let x=0;x<G.cols;x++){const l=G.lit[y][x];if(!l)continue;
     const fresh=Math.max(0,1-(now-l)*2.2),k=(x*2+y*3+(party?Math.floor(now*4):0))%5;
     cx.globalAlpha=Math.min(1,(party?.72:.5)+fresh*.5);cx.fillStyle=TILES[k];
-    const g=T*(.07-fresh*.05);rr(cx,x*T+g,y*T+g,T-2*g,T-2*g,T*.16);cx.fill()}
+    const g=T*(.07-fresh*.05);if(A['lit'+k]){cx.globalAlpha=Math.min(1,.85+fresh*.15);cx.drawImage(A['lit'+k],x*T,y*T,T,T);continue}rr(cx,x*T+g,y*T+g,T-2*g,T-2*g,T*.16);cx.fill()}
   if(G.left<=20&&G.left>0&&G.phase!=='ready'){cx.globalAlpha=.45+.4*Math.sin(now*9);cx.strokeStyle='#fff6ea';cx.lineWidth=T*.09;
     G.f.forEach((R,y)=>R.forEach((v,x)=>{if(v&&!G.lit[y][x]){rr(cx,x*T+T*.12,y*T+T*.12,T*.76,T*.76,T*.14);cx.stroke()}}))}
-  for(const p of G.pads){const px=(p[0]+.5)*T,py=(p[1]+.5)*T;cx.globalAlpha=G.padCool>0?.35:1;cx.fillStyle='#0d0716';cx.beginPath();cx.arc(px,py,T*.38,0,TAU);cx.fill();
-    cx.strokeStyle='#4cc3ff';cx.lineWidth=T*.07;for(let i=0;i<3;i++){cx.beginPath();cx.arc(px,py,T*(.36-i*.11),now*(3-i)+i,now*(3-i)+i+4.2);cx.stroke()}}
+  for(const p of G.pads){const px=(p[0]+.5)*T,py=(p[1]+.5)*T;cx.globalAlpha=G.padCool>0?.35:1;
+    if(A.trap){cx.save();cx.translate(px,py);cx.rotate(now*2);cx.drawImage(A.trap,-T/2,-T/2,T,T);cx.restore()}else trapArt(px,py,now)}
   cx.globalAlpha=1;
-  for(const b of G.balls){const px=(b.x+.5)*T,py=(b.y+.5)*T+Math.sin(now*3+b.x)*T*.05,r=T*.33;
-    cx.fillStyle='#e9f1ff';cx.beginPath();cx.arc(px,py,r,0,TAU);cx.fill();
-    cx.save();cx.clip();for(let i=-3;i<3;i++)for(let j=-3;j<3;j++){const h=(i*3+j*5+Math.floor(now*5)+60)%7;cx.fillStyle=h<3?TILES[h]:h<5?'#a9b6d8':'#fff';cx.fillRect(px+i*r/3+1,py+j*r/3+1,r/3-1.5,r/3-1.5)}cx.restore()}
+  for(const b of G.balls){const px=(b.x+.5)*T,py=(b.y+.5)*T+Math.sin(now*3+b.x)*T*.05;
+    if(A.ball)cx.drawImage(A.ball,px-T/2,py-T/2,T,T);else ballArt(px,py,now)}
   if(haunted()){
     for(let y=1;y<G.rows;y+=2)for(let x=1;x<G.cols;x+=2)if(!G.f[y][x]&&(x*7+y*13+G.level*5)%4===3){ // the blocks with no furniture
       const t=(now+x*1.7+y*2.3)%6;if(t>3.4)continue;const o=Math.min(1,t*3,(3.4-t)*3),lk=Math.sign(G.hero.x-x)*T*.03;
@@ -725,6 +744,96 @@ $('shapeF').onchange=()=>{const F=$('shapeF').files[0];$('shapeF').value='';if(!
   m.onload=()=>{const M=shapeMask(m);if(!M)return no('No clear shape found. Try one bold shape on a plain background.');URL.revokeObjectURL(u);const o=shapeRoom(M);S.rooms.push(o);save();edOpen(o)};m.src=u};
 $('roomI').onclick=()=>code(null);$('codeX').onclick=()=>$('codeM').hidden=true;
 
+/* ---------- artwork sheet ----------
+   One PNG with a pink marker in each corner. Import finds the markers, so the sheet can be resized or have space around it.
+   Only the boxes you actually change replace the built-in drawing, so everything else keeps animating. */
+const CELL=256,COL=CELL+40,ROW=CELL+56,PAD=110,SHW=PAD*2+COL*6-40,SHH=PAD*2+ROW*7-16,MK=56;
+const MARKS=[[20,20],[SHW-20-MK,20],[20,SHH-20-MK],[SHW-20-MK,SHH-20-MK]];
+const SLOTS=(()=>{const o=[],add=(key,label,c,r)=>o.push({key,label,x:PAD+c*COL,y:PAD+r*ROW,i:+key.slice(-1)});
+  for(let i=0;i<5;i++)['face','back','body','shoe','front'].forEach((k,c)=>add(k+i,(i?'Bouncer '+i:'Dancer')+' · '+{face:'face',back:'behind',body:'body',shoe:'shoe',front:'in front'}[k],c,i));
+  ['ball','trap','prop0','prop1','prop2'].forEach((k,r)=>add(k,['Mirror ball','Trapdoor','Furniture 1','Furniture 2','Furniture 3'][r],5,r));
+  add('floor','Floor tile',0,5);for(let k=0;k<5;k++)add('lit'+k,'Lit tile '+(k+1),k+1,5);add('wall','Wall tile',0,6);return o})();
+const blank=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+function original(q){ // the built-in drawing for one box
+  const c=blank(CELL,CELL),g=c.getContext('2d',{willReadFrequently:true}),k=q.key,i=q.i;
+  if(k.startsWith('face')){g.drawImage(makeSprite(i,true),0,0,CELL,CELL);return c}
+  const keepT=T,keepX=cx,keepG=G;cx=g;G={level:1,now:0};const spook=i>0&&S.o.outfit==='Spooky',P=wallCol();
+  g.save();
+  if(/^(back|body|front)/.test(k)){T=CELL/2;g.translate(T,T*1.4);
+    if(k[1]==='a'){if(spook)costumeBack(i,T,0)}
+    else if(k[0]==='b'){torso(i,()=>T*.3);if(spook)costumeBody(i,T)}
+    else if(spook)costumeHead(i,T,0)}
+  else if(k.startsWith('shoe')){T=CELL/.4;shoe(i,CELL/2,CELL/2,false)}
+  else{T=CELL;
+    if(k==='ball')ballArt(CELL/2,CELL/2,0);else if(k==='trap')trapArt(CELL/2,CELL/2,0);
+    else if(k.startsWith('prop')){const a=A[k];delete A[k];prop(g,CELL/2,CELL/2,i);if(a)A[k]=a}
+    else if(k==='floor'){g.fillStyle=P.tile;rr(g,CELL*.07,CELL*.07,CELL*.86,CELL*.86,CELL*.16);g.fill()}
+    else if(k==='wall'){g.fillStyle=P.top;g.fillRect(0,0,CELL,CELL)}
+    else{g.fillStyle=TILES[i];rr(g,CELL*.07,CELL*.07,CELL*.86,CELL*.86,CELL*.16);g.fill()}}
+  g.restore();T=keepT;cx=keepX;G=keepG;return c}
+function current(q){if(!A[q.key])return original(q);const c=blank(CELL,CELL);c.getContext('2d',{willReadFrequently:true}).drawImage(A[q.key],0,0,CELL,CELL);return c}
+function buildSheet(){
+  const c=blank(SHW,SHH),g=c.getContext('2d');g.fillStyle='#e9e5ee';g.fillRect(0,0,SHW,SHH);
+  for(const[x,y]of MARKS){g.fillStyle='#000';g.fillRect(x-8,y-8,MK+16,MK+16);g.fillStyle='#ff00ff';g.fillRect(x,y,MK,MK)}
+  g.textBaseline='alphabetic';
+  for(const q of SLOTS){g.fillStyle='#241433';g.font='700 21px system-ui,sans-serif';g.fillText(q.label,q.x,q.y-12);
+    g.strokeStyle='#8a7a9c';g.lineWidth=3;g.strokeRect(q.x-3,q.y-3,CELL+6,CELL+6);g.clearRect(q.x,q.y,CELL,CELL);g.drawImage(current(q),q.x,q.y)}
+  g.fillStyle='#241433';g.font='700 26px system-ui,sans-serif';g.fillText('Dance Floor Dash artwork. Paint inside the boxes and keep the pink corners.',PAD,SHH-38);
+  return c}
+function findMarkers(c){ // largest solid pink blob in each corner quarter
+  const W=c.width,H=c.height,d=c.getContext('2d').getImageData(0,0,W,H).data,seen=new Uint8Array(W*H),best=[null,null,null,null];
+  const pink=i=>d[i*4]>200&&d[i*4+1]<70&&d[i*4+2]>200&&d[i*4+3]>200;
+  for(let i=0;i<W*H;i++){if(seen[i]||!pink(i))continue;const q=[i];seen[i]=1;let x0=W,x1=0,y0=H,y1=0;
+    for(let z=0;z<q.length;z++){const p=q[z],x=p%W,y=(p/W)|0;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+      for(const n of[x>0?p-1:-1,x<W-1?p+1:-1,p-W,p+W])if(n>=0&&n<W*H&&!seen[n]&&pink(n)){seen[n]=1;q.push(n)}}
+    const w=x1-x0+1,h=y1-y0+1;if(q.length<100||w/h<.8||w/h>1.25||q.length<w*h*.85)continue;
+    const mx=(x0+x1+1)/2,my=(y0+y1+1)/2,k=(mx>W/2?1:0)+(my>H/2?2:0),far=Math.hypot(mx-W/2,my-H/2);
+    if(!best[k]||far>best[k].far)best[k]={x:mx,y:my,far}}
+  return best}
+function differs(a,b){ // compare at quarter size so resampling after a resize doesn't count as an edit
+  const low=c=>{const o=blank(64,64),g=o.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';g.drawImage(c,0,0,64,64);return g.getImageData(0,0,64,64).data};
+  const x=low(a),y=low(b);let n=0;
+  for(let i=0;i<x.length;i+=4){const p=x[i+3]/255,q=y[i+3]/255;if(Math.abs(x[i+3]-y[i+3])>80||Math.abs(x[i]*p-y[i]*q)+Math.abs(x[i+1]*p-y[i+1]*q)+Math.abs(x[i+2]*p-y[i+2]*q)>120)n++}
+  return n>7}
+const AKEY=KEY+'-art';
+function saveArt(){try{const o={};for(const k in A)o[k]=A[k].toDataURL();localStorage.setItem(AKEY,JSON.stringify(o));return true}catch(e){return false}}
+function dropArt(k){if(A[k]){delete A[k];saveArt()}}
+function loadArt(){let o={};try{o=JSON.parse(localStorage.getItem(AKEY))||{}}catch(e){}
+  return Promise.all(Object.entries(o).map(([k,u])=>new Promise(done=>{const m=new Image();m.onload=()=>{const c=blank(CELL,CELL);c.getContext('2d').drawImage(m,0,0);A[k]=c;done()};m.onerror=done;m.src=u})))}
+function refreshArt(){for(let i=0;i<5;i++)makeSprite(i);home()}
+function importSheet(img){ // returns a message for the player
+  const big=Math.min(1,3000/Math.max(img.naturalWidth,img.naturalHeight)),src=blank(Math.round(img.naturalWidth*big),Math.round(img.naturalHeight*big));
+  src.getContext('2d',{willReadFrequently:true}).drawImage(img,0,0,src.width,src.height);
+  const m=findMarkers(src);
+  if(m.some(v=>!v))return'I couldn\'t find all four pink corner markers. Export a fresh sheet and leave the corners as they are.';
+  const want=MARKS.map(p=>[p[0]+MK/2,p[1]+MK/2]),kx=(m[1].x-m[0].x)/(want[1][0]-want[0][0]),ky=(m[2].y-m[0].y)/(want[2][1]-want[0][1]);
+  if(!(kx>0&&ky>0)||Math.abs(kx/ky-1)>.04||Math.abs(m[0].y-m[1].y)>8||Math.abs(m[0].x-m[2].x)>8||Math.abs(m[3].x-m[1].x)>8)return'The sheet looks stretched or rotated. Keep its shape and keep it upright.';
+  const cells=SLOTS.map(q=>{const c=blank(CELL,CELL);c.getContext('2d',{willReadFrequently:true}).drawImage(src,m[0].x+(q.x-want[0][0])*kx,m[0].y+(q.y-want[0][1])*ky,CELL*kx,CELL*ky,0,0,CELL,CELL);return c});
+  const clear=cells.some((c,n)=>{if(!/^(face|shoe)/.test(SLOTS[n].key))return false;return c.getContext('2d').getImageData(2,2,1,1).data[3]<20});
+  if(!clear)return'The see-through areas were filled in, probably by saving as JPG. Save it as a PNG and import again.';
+  const now={...S.o},made=S.sheet||now;let n=0,back=0; // compare against the look that was exported
+  Object.assign(S.o,made);TILES=THEMES[S.o.theme];
+  SLOTS.forEach((q,j)=>{const c=cells[j];if(A[q.key]&&!differs(c,current(q)))return;
+    if(!differs(c,original(q))){if(A[q.key]){delete A[q.key];back++}return}A[q.key]=c;n++});
+  S.o=now;TILES=THEMES[S.o.theme];const ok=saveArt();save();refreshArt();
+  if(!n&&!back)return'No changes found on that sheet.';
+  return(n?'Updated '+n+' piece'+(n>1?'s':'')+'. ':'')+(back?back+' back to original. ':'')+(ok?'Press Play to see it.':'Storage is full, so this art lasts until the app is closed.')}
+let sheetFile=null;
+const say=t=>$('artS').textContent=t;
+$('artB').onclick=()=>{$('artM').hidden=false;say('');sheetFile=null;$('artOut').textContent='Preparing…';
+  setTimeout(()=>buildSheet().toBlob(b=>{sheetFile=new File([b],'dance-floor-dash-art.png',{type:'image/png'});$('artOut').textContent='Export sheet'}),30)};
+$('artOut').onclick=async()=>{if(!sheetFile)return;
+  const dl=()=>{const u=URL.createObjectURL(sheetFile),a=document.createElement('a');a.href=u;a.download=sheetFile.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000)};
+  if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[sheetFile]})){try{await navigator.share({files:[sheetFile]})}catch(e){if(e.name!=='AbortError')dl()}}else dl();
+  S.sheet={...S.o};save()};
+$('artIn').onclick=()=>$('artF').click();
+$('artF').onchange=()=>{const f=$('artF').files[0];$('artF').value='';if(!f)return;say('Reading the sheet…');const u=URL.createObjectURL(f),m=new Image();
+  m.onload=()=>setTimeout(()=>{try{say(importSheet(m))}catch(e){say('That sheet could not be read.')}URL.revokeObjectURL(u)},30);
+  m.onerror=()=>{say('That file could not be opened as a picture.');URL.revokeObjectURL(u)};m.src=u};
+$('artR').onclick=()=>{const b=$('artR');if(b.textContent!=='Tap again to restore'){b.textContent='Tap again to restore';return}
+  b.textContent='Restore original art';for(const k in A)delete A[k];saveArt();refreshArt();$('artB').onclick();say('Original art restored.')};
+$('artX').onclick=()=>$('artM').hidden=true;
+
 /* ---------- controls ---------- */
 let tp=null;
 $('stage').onpointerdown=e=>{tp={x:e.clientX,y:e.clientY,m:false,id:e.pointerId};try{$('stage').setPointerCapture(e.pointerId)}catch(_){}};
@@ -748,8 +857,8 @@ function frame(t){
   requestAnimationFrame(frame);
 }
 setInterval(music,50);
-if(location.hash==='#test')window.T_={get G(){return G},S,update,steer,doDash,distMap,open,endDisco,get ed(){return ed},gameOver,nextLevel};
-(async()=>{for(let i=0;i<5;i++)await loadFace(i);home();
+if(location.hash==='#test')window.T_={get G(){return G},S,update,steer,doDash,distMap,open,endDisco,get ed(){return ed},A,SLOTS,gameOver,nextLevel};
+(async()=>{await loadArt();for(let i=0;i<5;i++)await loadFace(i);home();
   const c=document.createElement('canvas');c.width=c.height=180;const x=c.getContext('2d');TILES.concat(TILES).slice(0,9).forEach((k,i)=>{x.fillStyle=k;x.fillRect(i%3*60,(i/3|0)*60,58,58)});x.drawImage(sprites[0],25,25,130,130);
   const l=document.createElement('link');l.rel='apple-touch-icon';l.href=c.toDataURL();document.head.append(l);
   requestAnimationFrame(frame)})();
